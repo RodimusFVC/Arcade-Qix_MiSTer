@@ -1,0 +1,10 @@
+Copyright (C) 2026 Rodimus
+
+m6800sv: SystemVerilog Motorola / Hitachi 6800-family CPU core (rtl/) and its verification harness (verify/).
+Clean-room design from the Motorola / Hitachi datasheets and manuals (Claude/m6800sv/docs/SOURCES.md).
+
+Licence terms: TBD by the maintainer.
+
+verify/mame/ and the generated verify/m6800_ref.h contain MAME source (BSD-3-Clause; copyright-holders Aaron Giles and
+others, see the file headers), used only as the lockstep reference, never in rtl/.
+verify/motorola_users_group/: Motorola M6800 Users Group library (public test programs).

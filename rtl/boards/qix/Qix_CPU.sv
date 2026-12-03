@@ -18,7 +18,8 @@ module Qix_CPU (
     input         clk_20m,
     input         reset,
     input         ce_E_fall,      // 6809 E falling edge enable (1 clk_20m pulse)
-    input         ce_Q_fall,      // 6809 Q falling edge enable (1 clk_20m pulse)
+    input         cpu_E,          // 6809 E level (Q leads E a quarter cycle)
+    input         cpu_Q,          // 6809 Q level
 
     // Shared RAM — port A of dual-port RAM in Qix.sv
     output [9:0]  shared_addr,
@@ -65,8 +66,8 @@ module Qix_CPU (
     output chip_pool_pkg::mc68705p3_i_t mcu_i,     // chip pool: MCU
     input  chip_pool_pkg::mc68705p3_o_t mcu_o,
 
-    output chip_pool_pkg::m6809r_i_t m6809_i,
-    input  chip_pool_pkg::m6809r_o_t m6809_o,
+    output chip_pool_pkg::m6809_i_t m6809_i,
+    input  chip_pool_pkg::m6809_o_t m6809_o,
     output chip_pool_pkg::pia6821_i_t [3:0] pia_i,   // [0] sndPIA0  [1] PIA0  [2] PIA1  [3] PIA2
     input  chip_pool_pkg::pia6821_o_t [3:0] pia_o,
     output ram_pool_pkg::pram_i_t    lr_pr_i,        // RAM pool block 3: local RAM
@@ -156,8 +157,12 @@ assign data_firq_ack = firq_ack_pulse;
 // ---------------------------------------------------------------------------
 assign m6809_i.reset_n = ~reset;
 assign m6809_i.halt_n  = ~pause;
-assign m6809_i.fall_e  = ce_E_fall;
-assign m6809_i.fall_q  = ce_Q_fall;
+assign m6809_i.e       = cpu_E;
+assign m6809_i.q       = cpu_Q;
+assign m6809_i.cen4    = 1'b0;
+assign m6809_i.mrdy    = 1'b1;
+assign m6809_i.dmabreq_n = 1'b1;
+assign m6809_i.tsc     = 1'b0;
 assign m6809_i.irq_n   = n_irq;
 assign m6809_i.firq_n  = data_firq_n;
 assign m6809_i.nmi_n   = 1'b1;

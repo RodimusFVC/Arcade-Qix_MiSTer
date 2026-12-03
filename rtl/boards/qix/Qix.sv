@@ -15,7 +15,7 @@
 //
 //============================================================================
 
-module Qix (
+module Qix #(parameter bit CPU_M6800SV = 1'b1) (
     input         clk_20m,
     input         reset,
 
@@ -64,10 +64,8 @@ module Qix (
     output [7:0]  hs_data_out,
     input         hs_write,
 
-    output chip_pool_pkg::m6809r_i_t m6809r_0_i,
-    input  chip_pool_pkg::m6809r_o_t m6809r_0_o,
-    output chip_pool_pkg::m6809r_i_t m6809r_1_i,
-    input  chip_pool_pkg::m6809r_o_t m6809r_1_o,
+    output chip_pool_pkg::m6809_i_t [1:0] m6809_i,           // [0] data CPU  [1] video CPU (MC6809E)
+    input  chip_pool_pkg::m6809_o_t [1:0] m6809_o,
     output chip_pool_pkg::mc6845_i_t mc6845_0_i,
     input  chip_pool_pkg::mc6845_o_t mc6845_0_o,
     output chip_pool_pkg::mc68705p3_i_t mc68705p3_0_i,
@@ -78,8 +76,8 @@ module Qix (
     input  chip_pool_pkg::sn76489_o_t [1:0] sn76489_o,
     output chip_pool_pkg::tms5220rsws_i_t tms5220rsws_0_i,   // Qix_Sound: TMS5220 on sndPIA2
     input  chip_pool_pkg::tms5220rsws_o_t tms5220rsws_0_o,
-    output chip_pool_pkg::m6800_i_t m6800_0_i,               // Qix_Sound: MC6802 sound CPU
-    input  chip_pool_pkg::m6800_o_t m6800_0_o,
+    output chip_pool_pkg::m680x_i_t m6800_0_i,               // Qix_Sound: MC6802 sound CPU
+    input  chip_pool_pkg::m680x_o_t m6800_0_o,
     output logic [2:0][15:0] rom_a,              // ROM block read addresses: [0] data CPU ROM  [1] video CPU ROM  [2] sound CPU ROM
     input  logic [2:0] [7:0] rom_d,
     output ram_pool_pkg::pram_i_t [4:0] pr_i,   // [0] NVRAM  [1] VRAM  [2] shared RAM  [3] data CPU local RAM  [4] palette RAM
@@ -105,11 +103,8 @@ always @(posedge clk_20m) clk_div <= clk_div + 4'd1;
 wire cpu_E = clk_div[3];
 wire cpu_Q = clk_div[3] ^ clk_div[2];
 
-reg ce_E_fall, ce_Q_fall;
-always @(posedge clk_20m) begin
-    ce_E_fall <= (clk_div == 4'b1111);
-    ce_Q_fall <= (clk_div == 4'b1011);
-end
+reg ce_E_fall;
+always @(posedge clk_20m) ce_E_fall <= (clk_div == 4'b1111);
 
 // ---------------------------------------------------------------------------
 // Shared 1KB dual-port RAM (port A = data CPU, port B = video CPU)
@@ -295,7 +290,8 @@ Qix_CPU cpu_board (
     .clk_20m         (clk_20m),
     .reset           (reset),
     .ce_E_fall       (ce_E_fall),
-    .ce_Q_fall       (ce_Q_fall),
+    .cpu_E           (cpu_E),
+    .cpu_Q           (cpu_Q),
 
     .shared_addr     (cpu_sh_addr),
     .shared_din      (cpu_sh_din),
@@ -334,8 +330,8 @@ Qix_CPU cpu_board (
     .mcu_i           (mc68705p3_0_i),
     .mcu_o           (mc68705p3_0_o),
 
-    .m6809_i         (m6809r_0_i),
-    .m6809_o         (m6809r_0_o),
+    .m6809_i         (m6809_i[0]),
+    .m6809_o         (m6809_o[0]),
     .pia_i           (pia6821_i[3:0]),
     .pia_o           (pia6821_o[3:0]),
     .lr_pr_i         (pr_i[3]),
@@ -365,7 +361,8 @@ Qix_Video video_board (
     .clk_20m         (clk_20m),
     .reset           (video_reset),
     .ce_E_fall       (ce_E_fall),
-    .ce_Q_fall       (ce_Q_fall),
+    .cpu_E           (cpu_E),
+    .cpu_Q           (cpu_Q),
 
     .shared_addr     (vid_sh_addr),
     .shared_dout     (vid_sh_din),    // video CPU write data → shared RAM port B
@@ -395,8 +392,8 @@ Qix_Video video_board (
     .hs_data_in      (hs_data_in),
     .hs_write        (hs_write),
 
-    .m6809_i         (m6809r_1_i),
-    .m6809_o         (m6809r_1_o),
+    .m6809_i         (m6809_i[1]),
+    .m6809_o         (m6809_o[1]),
     .mc6845_i        (mc6845_0_i),
     .mc6845_o        (mc6845_0_o),
     .nv_pr_i         (pr_i[0]),
@@ -432,7 +429,7 @@ assign sound_r = is_slither_top ? sn_mix : dac_audio_r;
 // ---------------------------------------------------------------------------
 // Qix_Sound — audio board
 // ---------------------------------------------------------------------------
-Qix_Sound sound_board (
+Qix_Sound #(.CPU_M6800SV(CPU_M6800SV)) sound_board (
     .clk_20m          (clk_20m),
     .reset            (reset),
 

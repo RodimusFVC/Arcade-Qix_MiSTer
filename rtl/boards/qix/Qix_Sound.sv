@@ -3,7 +3,7 @@
 // Qix Audio Board
 // Copyright (C) 2026 Rodimus
 //
-// Hardware: MC6802 audio CPU (cpu68 core) + 2× PIA6821 (dispatcher chip pool) + 8-bit DAC +
+// Hardware: MC6802 audio CPU (pool m6800_0) + 2× PIA6821 (dispatcher chip pool) + 8-bit DAC +
 //           discrete stereo volume attenuator
 //
 // Responsibilities:
@@ -14,7 +14,7 @@
 //
 //============================================================================
 
-module Qix_Sound (
+module Qix_Sound #(parameter bit CPU_M6800SV = 1'b1) (
     input         clk_20m,
     input         reset,
 
@@ -45,9 +45,9 @@ module Qix_Sound (
     output chip_pool_pkg::tms5220rsws_i_t tms_i,
     input  chip_pool_pkg::tms5220rsws_o_t tms_o,
 
-    // MC6802 sound CPU: pool m6800_0 (chips-repo jt680x_6802)
-    output chip_pool_pkg::m6800_i_t cpu_i,
-    input  chip_pool_pkg::m6800_o_t cpu_o
+    // MC6802 sound CPU: pool m6800_0 (chips-repo m6800sv, MODEL "MC6802"; CPU_M6800SV = 0: chips-repo jt680x_6802)
+    output chip_pool_pkg::m680x_i_t cpu_i,
+    input  chip_pool_pkg::m680x_o_t cpu_o
 );
 
 // ---------------------------------------------------------------------------
@@ -93,53 +93,51 @@ wire snd_cen = snd_cen_raw & ~pause;
 reg snd_cen_d;
 always @(posedge clk_20m) snd_cen_d <= snd_cen;
 
+// m6800sv (the MC6802 drives its own E from the crystal enables): one strobe per bus cycle = the cen4 enable that ends
+// it (E high, Q low; the CPU samples data there, address / R/W / VMA held for the whole cycle), decodes qualified by
+// VMA (x_cs = an external access: the on-chip RAM answers inside). jt680x shows no bus cycle: every snd_cen, no VMA.
+wire snd_bus = CPU_M6800SV ? (snd_cen & cpu_o.e & ~cpu_o.q) : snd_cen;
+wire snd_vma = CPU_M6800SV ? cpu_o.x_cs : 1'b1;
+
 // ---------------------------------------------------------------------------
 // Address decoder — qualified by VMA from cpu68
 // ---------------------------------------------------------------------------
-wire sndpia2_cs_addr = (snd_A[15:13] == 3'b001);   // $2000-$3FFF
-wire sndpia1_cs_addr = (snd_A[15:14] == 2'b01);    // $4000-$7FFF
-wire rom_cs          = (snd_A >= 16'hD000);        // $D000-$FFFF (12KB)
+wire sndpia2_cs_addr = snd_vma & (snd_A[15:13] == 3'b001);   // $2000-$3FFF
+wire sndpia1_cs_addr = snd_vma & (snd_A[15:14] == 2'b01);    // $4000-$7FFF
+wire rom_cs          = snd_vma & (snd_A >= 16'hD000);        // $D000-$FFFF (12KB)
 
 // ---------------------------------------------------------------------------
 // PIA enables
 // ---------------------------------------------------------------------------
-// The PIAs take snd_cen as ce and the address decode as cs. jt680x's ucode has `cycle_factor: 4`, so one CPU bus
-// cycle is 4 snd_cen pulses and each PIA is enabled ~4x per access. That is what works on hardware: a one-pulse-per-
-// bus-cycle version (a bus_phase counter committing on phase 3) black-screened every game but Zoo Keeper, which lost
-// its sound. Don't change it without a sim that establishes the right phase.
+// The PIAs take snd_bus as ce and the address decode as cs. m6800sv: once per bus cycle, at its end (the 6821 on the
+// 6802's E). jt680x: its ucode has `cycle_factor: 4`, so one CPU bus cycle is 4 snd_cen pulses and each PIA is enabled
+// ~4x per access. That is what worked on hardware with jt680x: a one-pulse-per-bus-cycle version (a bus_phase counter
+// committing on phase 3, guessing jt680x's phase) black-screened every game but Zoo Keeper, which lost its sound.
 
 // ---------------------------------------------------------------------------
-// 6802 internal RAM — 128 bytes ($0000-$007F)
-// cpu68 is a pure CPU core and does NOT include internal RAM.
-// ---------------------------------------------------------------------------
-reg [7:0] internal_ram [0:127];
-wire internal_ram_cs   = (snd_A[15:7] == 9'd0);    // $0000-$007F
-//wire [7:0] internal_ram_dout = internal_ram[snd_A[6:0]];
-
-reg [7:0] internal_ram_dout;
-always @(posedge clk_20m)
-    if (snd_cen_d && internal_ram_cs)
-        internal_ram_dout <= internal_ram[snd_A[6:0]];
-
-always @(posedge clk_20m)
-    if (snd_cen && snd_wr && internal_ram_cs)
-        internal_ram[snd_A[6:0]] <= snd_Dout;
-
-// ---------------------------------------------------------------------------
-// MC6802 sound CPU: pool m6800_0 (jt680x: posedge-clocked with cen, active-high wr, 6801 on-chip interrupts and
-// ext_halt tied in the dispatcher). NMI is not used by the board.
+// MC6802 sound CPU: pool m6800_0. cen4 = the crystal enables (3.6864 MHz, E = 921.6 kHz). RE tied high (on-chip RAM
+// on: $0000-$007F never reaches the board), HALT / MR / NMI unused by the board.
 // ---------------------------------------------------------------------------
 wire snd_irq;
-assign snd_rw = ~snd_wr;  // keep snd_rw for PIA compatibility
 
-assign cpu_i.rst = snd_rst;
-assign cpu_i.cen = snd_cen;
-assign cpu_i.irq = snd_irq;
-assign cpu_i.nmi = 1'b0;
-assign cpu_i.din = snd_Din;
+assign cpu_i.reset_n = ~snd_rst;
+assign cpu_i.halt_n  = 1'b1;
+assign cpu_i.mr      = 1'b1;
+assign cpu_i.re      = 1'b1;
+assign cpu_i.irq_n   = ~snd_irq;
+assign cpu_i.nmi_n   = 1'b1;
+assign cpu_i.irq2_n  = 1'b1;
+assign cpu_i.is3_n   = 1'b1;
+assign cpu_i.tin     = 1'b0;
+assign cpu_i.cen4    = snd_cen;
+assign cpu_i.d       = snd_Din;
+assign cpu_i.rom_d   = 8'hFF;
+assign cpu_i.p1_in   = 8'h00;  assign cpu_i.p2_in = 8'h00;  assign cpu_i.p3_in = 8'h00;  assign cpu_i.p4_in = 8'h00;
+assign cpu_i.p5_in   = 8'h00;  assign cpu_i.p6_in = 8'h00;  assign cpu_i.p7_in = 8'h00;
 assign snd_A     = cpu_o.a;
 assign snd_Dout  = cpu_o.dout;
-assign snd_wr    = cpu_o.wr;
+assign snd_rw    = cpu_o.rw;
+assign snd_wr    = ~cpu_o.rw;
 
 // ---------------------------------------------------------------------------
 // sndPIA1 ($4000-$7FFF) — main sound PIA
@@ -157,7 +155,7 @@ wire       sndpia1_irqa,  sndpia1_irqb;
 
 // Pool pia6821[0]. pa_pins = 0: port A output bits read back the latch.
 assign pia_i[0].rst     = snd_rst;
-assign pia_i[0].ce      = snd_cen;
+assign pia_i[0].ce      = snd_bus;
 assign pia_i[0].cs      = sndpia1_cs_addr;
 assign pia_i[0].rw      = snd_rw;
 assign pia_i[0].rs      = snd_A[1:0];
@@ -209,7 +207,7 @@ wire               tms_rdyn = tms_o.ready_n;
 
 // Pool pia6821[1]. pa_pins = 0: port A output bits read back the latch.
 assign pia_i[1].rst     = snd_rst;
-assign pia_i[1].ce      = snd_cen;
+assign pia_i[1].ce      = snd_bus;
 assign pia_i[1].cs      = sndpia2_cs_addr;
 assign pia_i[1].rw      = snd_rw;
 assign pia_i[1].rs      = snd_A[1:0];
@@ -250,13 +248,14 @@ assign snd_irq = sndpia1_irqa | sndpia1_irqb | sndpia2_irqa | sndpia2_irqb;
 // ---------------------------------------------------------------------------
 // Audio ROM — 12KB ($D000-$FFFF): dispatcher ROM block 2 (loaded there from the ROM download).
 // CPU read address: snd_A[13:0] - $1000  ($D000→0 .. $FFFF→$2FFF)
-// The read register updates only on a sound-CPU bus cycle (snd_cen_d && rom_cs); rom_hold keeps the
-// last value in between, so rom_dout matches a read-enabled BRAM output register clock for clock.
+// m6800sv holds the address for the whole bus cycle, so the block's output is settled by the E fall. jt680x: the read
+// register updates only on a sound-CPU bus cycle (snd_cen_d && rom_cs); rom_hold keeps the last value in between, so
+// rom_dout matches a read-enabled BRAM output register clock for clock.
 // ---------------------------------------------------------------------------
 wire [13:0] rom_cpu_addr = snd_A[13:0] - 14'h1000;  // $D000→0
 reg        rom_rd_d;
 reg  [7:0] rom_hold;
-wire [7:0] rom_dout = rom_rd_d ? rom_d : rom_hold;
+wire [7:0] rom_dout = CPU_M6800SV ? rom_d : rom_rd_d ? rom_d : rom_hold;
 
 assign rom_a = {2'b0, rom_cpu_addr};
 
@@ -267,9 +266,7 @@ always @(posedge clk_20m) begin
 end
 
 // ---------------------------------------------------------------------------
-// CPU data bus read mux — default $FF for unmapped regions
-// Internal 6802 RAM ($0000-$007F) handled externally since cpu68 has no
-// built-in RAM (unlike the real MC6802 silicon).
+// CPU data bus read mux — default $FF for unmapped regions (the 6802's on-chip RAM answers inside the CPU)
 // ---------------------------------------------------------------------------
 
 reg [7:0] sndpia1_dout_r;
@@ -278,7 +275,6 @@ always @(posedge clk_20m)
         sndpia1_dout_r <= sndpia1_dout;
 
 assign snd_Din =
-    internal_ram_cs ? internal_ram_dout :
     sndpia2_cs_addr ? sndpia2_dout      :
     sndpia1_cs_addr ? sndpia1_dout      :
 

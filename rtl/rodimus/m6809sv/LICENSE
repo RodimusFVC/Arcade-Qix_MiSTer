@@ -1,0 +1,11 @@
+Copyright (C) 2026 Rodimus
+
+m6809sv: SystemVerilog Motorola / Hitachi 6809-family CPU core (rtl/) and its verification harness (verify/).
+Clean-room design from the Motorola / Hitachi datasheets and manuals (Claude/m6809sv/docs/SOURCES.md).
+
+Licence terms: TBD by the maintainer.
+
+verify/mame/ and the generated verify/m6809_ref.h contain MAME source (BSD-3-Clause; copyright-holders Nathan Woods,
+Tim Lindner, Olivier Galibert, see the file headers), used only as the lockstep reference, never in rtl/.
+verify/flexemu_cputest/cputest.txt: W. Schwotzer's MC6809 CPU test (flexemu); verify/riddle_williams_emutest/: the
+Williams emulator test program (its own author); both test programs, not part of the design.

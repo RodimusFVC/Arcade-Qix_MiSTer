@@ -21,7 +21,8 @@ module Qix_Video (
     input         clk_20m,
     input         reset,
     input         ce_E_fall,    // 6809 E falling edge enable (1 clk_20m pulse)
-    input         ce_Q_fall,    // 6809 Q falling edge enable (1 clk_20m pulse)
+    input         cpu_E,          // 6809 E level (Q leads E a quarter cycle)
+    input         cpu_Q,          // 6809 Q level
 
     // Shared RAM interface (dual-port RAM lives in Qix.sv)
     output [9:0]  shared_addr,
@@ -60,8 +61,8 @@ module Qix_Video (
     input  [7:0]  hs_data_in,
     input         hs_write,
 
-    output chip_pool_pkg::m6809r_i_t m6809_i,
-    input  chip_pool_pkg::m6809r_o_t m6809_o,
+    output chip_pool_pkg::m6809_i_t m6809_i,
+    input  chip_pool_pkg::m6809_o_t m6809_o,
     output ram_pool_pkg::pram_i_t    nv_pr_i,     // RAM pool block 0: NVRAM
     input  ram_pool_pkg::pram_o_t    nv_pr_o,
     output ram_pool_pkg::pram_i_t    vram_pr_i,   // RAM pool block 1: VRAM
@@ -85,8 +86,12 @@ wire        cpu_RnW;
 
 assign m6809_i.reset_n = ~reset;
 assign m6809_i.halt_n  = ~pause;
-assign m6809_i.fall_e  = ce_E_fall;
-assign m6809_i.fall_q  = ce_Q_fall;
+assign m6809_i.e       = cpu_E;
+assign m6809_i.q       = cpu_Q;
+assign m6809_i.cen4    = 1'b0;
+assign m6809_i.mrdy    = 1'b1;
+assign m6809_i.dmabreq_n = 1'b1;
+assign m6809_i.tsc     = 1'b0;
 assign m6809_i.irq_n   = 1'b1;
 assign m6809_i.firq_n  = video_firq_n;
 assign m6809_i.nmi_n   = 1'b1;

@@ -7,6 +7,8 @@
 //  instantiates only what its games need and configures it per game by parameters / MRA bytes / OSD bits.
 //
 //    ctl_keyboard      PS/2 keyboard -> default keys (13 keys) + a per-core extra-key table
+//    ctl_mahjong       PS/2 keyboard -> mahjong panel (A-Q, Kan, Pon, Chi, Reach, Ron, Flip Flop, Bet, Take Score,
+//                      Double Up, Big, Small, Last Chance) on the standard keys
 //    ctl_mouse         hps_io ps2_mouse -> event strobe, signed dx (right +) / dy (down +), buttons
 //    ctl_tick          frame strobe (vblank rising edge) or divider strobe; both stop while paused
 //    ctl_joy4way       4-way restriction, most recently pressed direction wins
@@ -14,6 +16,8 @@
 //    ctl_coin_impulse  PORT_IMPULSE(n): a coin press held for exactly n frames from the next vblank
 //    ctl_toggle        PORT_TOGGLE: flips on each press (Rack Test, gear shifters)
 //    ctl_ids           common control-id vector 0-35 for the MRA input map (pads never linked)
+//    ctl_ids34         players 3 / 4 control ids 64-86 (joystick_2 / joystick_3; ctl_port_map IDW = 7)
+//    ctl_rstick34      players 3 / 4 right-stick control ids 87-94 (dual-stick games: pad Btn 3-6 or analog right stick)
 //    ctl_port_map      MRA input map -> game input ports (idle level ^ control, DIP bits, analog overlay)
 //    ctl_quad_decoder  quadrature A/B (SNAC trackball) -> count strobe + direction
 //    ctl_trackball     2-axis relative counter: trackball / dial / spinner (mouse, spinner, SNAC, stick, D-pad)
@@ -27,6 +31,9 @@
 //  Conventions: directions are {U, D, L, R}. hps_io joystick bits: 0 R, 1 L, 2 D, 3 U, 4-7 Btn 1-4, 8 Coin,
 //  9 Start 1P, 10 Start 2P, 11 Pause, 12-13 Btn 5-6. Analog sticks are {Y, X}, signed, up / left negative.
 //  Rules: pads are never linked (player 2's Start = Start 2P only); a user's spelled-out layout is final.
+//  Control ids (MRA input map, ctl_port_map ctl[]): 0-35 ctl_ids (24-31 core-specific), 36 / 37 Rack Test hold /
+//  toggle, 38-49 P1 / P2 right stick (top level: 38-41 P1 R L D U = pad Btn 3-6 or right stick, 42-45 P2, 46-49 P1 / P2
+//  Btn 1-2 or right stick R / L), 64-86 ctl_ids34 (players 3 / 4), 87-94 ctl_rstick34 (players 3 / 4 right stick).
 //
 // Optional features: new behaviour comes only from new
 // parameters (defaults = plain behaviour) and new ports declared tri0 (an unconnected tri0 input reads 0).
@@ -63,7 +70,8 @@
 //      ctl_pedal          ramps freeze; a released button clears its ramp at once           release clears it at the
 //                                                                                           first tick after resume
 //      ctl_gun_cursor     cursor holds; mouse / stick / D-pad motion discarded              = v2
-//  ctl_mouse, ctl_quad_decoder, ctl_stick_dirs, ctl_ids, ctl_port_map have no state that times or accumulates.
+//  ctl_mouse, ctl_quad_decoder, ctl_stick_dirs, ctl_ids, ctl_ids34, ctl_rstick34, ctl_port_map have no state that times
+//  or accumulates.
 //
 //  Redistribution and use in source and synthesized forms, with or without modification, are permitted
 //  provided that the above copyright notice is retained. THIS SOFTWARE IS PROVIDED "AS IS" WITHOUT WARRANTY.
@@ -157,6 +165,75 @@ generate
         assign kbx[o] = q;
     end
 endgenerate
+
+endmodule
+
+
+//----------------------------------------------------------------------------
+// ctl_mahjong: hps_io ps2_key -> a mahjong control panel, one level bit per key (1 = held), on the standard
+// mahjong keys of PC emulators. The board maps mj[] into its own key matrix (rows, strobes, active level).
+//   bit  key            PS/2 key           bit  key            PS/2 key
+//   0-13 A-N            letters A-N        21   Ron            Z
+//   14   O              O                  22   Flip Flop      Y
+//   15   P              ; (P is Pause)     23   Bet            3
+//   16   Q              Q                  24   Take Score     right Ctrl
+//   17   Kan            left Ctrl          25   Double Up      right Shift
+//   18   Pon            left Alt           26   Big            Enter (main)
+//   19   Chi            Space              27   Small          Backspace
+//   20   Reach          left Shift         28   Last Chance    right Alt
+// Left and right Ctrl / Alt are told apart by the extended bit (left = not extended); keypad Enter is not Big.
+// The keys stay level while paused (nothing accumulates). Ctrl / Alt also reach ctl_keyboard's Btn 1 / Btn 2.
+//----------------------------------------------------------------------------
+module ctl_mahjong
+(
+    input             clk,
+    input      [10:0] ps2_key,
+    output reg [28:0] mj = 29'd0
+);
+
+reg        old_state = 1'b0;
+wire       ev        = old_state != ps2_key[10];
+wire       pressed   = ps2_key[9];
+wire       ext       = ps2_key[8];
+wire [7:0] code      = ps2_key[7:0];
+
+always @(posedge clk) begin
+    old_state <= ps2_key[10];
+    if (ev) begin
+        case (code)
+            8'h1C: mj[0]  <= pressed;               // A
+            8'h32: mj[1]  <= pressed;               // B
+            8'h21: mj[2]  <= pressed;               // C
+            8'h23: mj[3]  <= pressed;               // D
+            8'h24: mj[4]  <= pressed;               // E
+            8'h2B: mj[5]  <= pressed;               // F
+            8'h34: mj[6]  <= pressed;               // G
+            8'h33: mj[7]  <= pressed;               // H
+            8'h43: mj[8]  <= pressed;               // I
+            8'h3B: mj[9]  <= pressed;               // J
+            8'h42: mj[10] <= pressed;               // K
+            8'h4B: mj[11] <= pressed;               // L
+            8'h3A: mj[12] <= pressed;               // M
+            8'h31: mj[13] <= pressed;               // N
+            8'h44: mj[14] <= pressed;               // O
+            8'h4C: mj[15] <= pressed;               // ;
+            8'h15: mj[16] <= pressed;               // Q
+            8'h14: if (ext) mj[24] <= pressed;      // right Ctrl
+                   else     mj[17] <= pressed;      // left Ctrl
+            8'h11: if (ext) mj[28] <= pressed;      // right Alt
+                   else     mj[18] <= pressed;      // left Alt
+            8'h29: mj[19] <= pressed;               // Space
+            8'h12: if (!ext) mj[20] <= pressed;     // left Shift
+            8'h1A: mj[21] <= pressed;               // Z
+            8'h35: mj[22] <= pressed;               // Y
+            8'h26: mj[23] <= pressed;               // 3
+            8'h59: mj[25] <= pressed;               // right Shift
+            8'h5A: if (!ext) mj[26] <= pressed;     // Enter
+            8'h66: mj[27] <= pressed;               // Backspace
+            default: ;
+        endcase
+    end
+end
 
 endmodule
 
@@ -398,6 +475,79 @@ endmodule
 
 
 //----------------------------------------------------------------------------
+// ctl_ids34: control ids 64-86 for players 3 and 4 (hps_io joystick_2 / joystick_3), the upper half of the 7-bit id
+// space (ctl_port_map IDW = 7, in-map bytes keep 7 bits; ids 0-63 = ctl_ids + the core's own ids). Output bit n = id
+// 64 + n. P3 / P4 directions and Btn 1-4 are the P1 / P2 ids + 63:
+//   64-67 P3 U D L R, 68-71 P3 Btn 1-4, 72-75 P4 U D L R, 76-79 P4 Btn 1-4, 80-81 P3 Btn 5-6, 82-83 P4 Btn 5-6,
+//   84 coin 4, 85 start 3, 86 start 4.
+// Coin 3 stays id 23: feed pad 3's coin (after its impulse) into ctl_ids coin3.
+// Start 3 = pad 3's Start or Start 2P, start 4 = pad 4's (pads never linked, as ctl_ids' start 2).
+// dir3 / dir4 = the pads' directions after the 4-way restriction (ctl_joy4way); coin4 arrives after the impulse.
+//----------------------------------------------------------------------------
+module ctl_ids34
+(
+/* verilator lint_off UNUSED */
+    input  [15:0] joy2,
+    input  [15:0] joy3,
+/* verilator lint_on UNUSED */
+    input   [3:0] dir3,               // {U, D, L, R}
+    input   [3:0] dir4,
+    input         coin4,
+    output [22:0] ctl                 // {id 86, ..., id 64}
+);
+
+assign ctl =
+{
+    joy3[9] | joy3[10],                         // 86 start 4
+    joy2[9] | joy2[10],                         // 85 start 3
+    coin4,                                      // 84 coin 4
+    joy3[13:12],                                // 83-82 P4 Btn 6-5
+    joy2[13:12],                                // 81-80 P3 Btn 6-5
+    joy3[7:4],                                  // 79-76 P4 Btn 4-1
+    dir4[0], dir4[1], dir4[2], dir4[3],         // 75 R, 74 L, 73 D, 72 U
+    joy2[7:4],                                  // 71-68 P3 Btn 4-1
+    dir3[0], dir3[1], dir3[2], dir3[3]          // 67 R, 66 L, 65 D, 64 U
+};
+
+endmodule
+
+
+//----------------------------------------------------------------------------
+// ctl_rstick34: right-stick control ids 87-94 for players 3 and 4 in dual-stick games (hps_io joystick_2 / joystick_3,
+// joystick_r_analog_2 / _3), after ctl_ids34 in the 7-bit id space (ctl_port_map IDW = 7). Output bit n = id 87 + n.
+// The layout of the top level's P1 / P2 right-stick ids 38-45, + 49:
+//   87-90 P3 right stick R L D U, 91-94 P4 right stick R L D U.
+// Each direction is the pad's button or the pad's analog right stick: R = Btn 3, L = Btn 4, D = Btn 5, U = Btn 6 (the
+// fleet's twin-stick pad rule: the MRA default= puts them on A, Y, B, X); rdir3 / rdir4 = ctl_stick_dirs of the pad's
+// joystick_r_analog_N.
+//----------------------------------------------------------------------------
+module ctl_rstick34
+(
+/* verilator lint_off UNUSED */
+    input  [15:0] joy2,
+    input  [15:0] joy3,
+/* verilator lint_on UNUSED */
+    input   [3:0] rdir3,              // {U, D, L, R}
+    input   [3:0] rdir4,
+    output  [7:0] ctl                 // {id 94, ..., id 87}
+);
+
+assign ctl =
+{
+    joy3[13] | rdir4[3],                        // 94 P4 right stick U
+    joy3[12] | rdir4[2],                        // 93 P4 right stick D
+    joy3[7]  | rdir4[1],                        // 92 P4 right stick L
+    joy3[6]  | rdir4[0],                        // 91 P4 right stick R
+    joy2[13] | rdir3[3],                        // 90 P3 right stick U
+    joy2[12] | rdir3[2],                        // 89 P3 right stick D
+    joy2[7]  | rdir3[1],                        // 88 P3 right stick L
+    joy2[6]  | rdir3[0]                         // 87 P3 right stick R
+};
+
+endmodule
+
+
+//----------------------------------------------------------------------------
 // ctl_port_map: game input ports from the MRA input map, registered (the fleet's in_port loop).
 // Per port bit i: map byte m = in_map[i*8 +: 8];
 //   ovr_mask[i]            -> ovr_val[i]               (analog field overlay, SI an_mask / an_val)
@@ -431,7 +581,7 @@ module ctl_port_map #(parameter int NP = 4, parameter int IDW = 6, parameter int
 always @(posedge clk) begin
     for (int i = 0; i < NP*8; i++) begin : g_bit
 /* verilator lint_off UNUSED */
-        reg [7:0] m;                                  // bit 6 unused (ids < 64 or DIP flag)
+        reg [7:0] m;                                  // bits IDW-1..0 = id, bit 7 = DIP flag (DIP_MODE)
         reg [7:0] sel;                                // bits 6-3 unused
 /* verilator lint_on UNUSED */
         reg [2:0] db;
@@ -714,7 +864,10 @@ endmodule
 // sens = sensitivity * 128 / 100, keyd = key delta (MRA bytes). 3-stage pipeline.
 // Pause: the counter holds; all motion arriving while paused is discarded, including wheel / paddle movement (their
 //   last-value registers keep tracking, so nothing jumps on resume) and deltas still in the pipeline. Same in v1.
+// multstyle "logic": the sensitivity multiply is built from logic instead of a DSP block (about 20-35 ALMs per
+//   instance); same results either way.
 //----------------------------------------------------------------------------
+(* multstyle = "logic" *)
 module ctl_dial_mame
 (
     input             clk,
@@ -807,6 +960,8 @@ endmodule
 //   (e.g.Star Fire's throttle). The stick stays absolute: while it is outside +/-DZ it sets val
 //   and the offset returns to 0, as with HOLD = 0.
 //----------------------------------------------------------------------------
+// multstyle "logic": the range multiply is built from logic instead of a DSP block; same results either way.
+(* multstyle = "logic" *)
 module ctl_ad_stick #(parameter [6:0] DZ = 7'd4, parameter bit HOLD = 1'b0)
 (
     input        clk,
