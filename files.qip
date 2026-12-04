@@ -17,7 +17,6 @@ set_global_assignment -name VERILOG_FILE rtl/mister_custom/pause.v
 set_global_assignment -name VERILOG_FILE rtl/mister_custom/nvram.v
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/mister_custom/controllers.sv
 
-set_global_assignment -name VERILOG_FILE rtl/cpu/MC6809/mc6809is.v
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/rodimus/m6809sv/m6809sv_core.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/rodimus/m6809sv/m6809sv.sv
 
@@ -33,10 +32,6 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/ram_rom/dpram_dc.sv
 
 
 
-set_global_assignment -name VERILOG_FILE rtl/rodimus/jt680x_6802/jt680x.v
-set_global_assignment -name VERILOG_FILE rtl/rodimus/jt680x_6802/jt680x_ctrl.v
-set_global_assignment -name VERILOG_FILE rtl/rodimus/jt680x_6802/jt680x_alu.v
-set_global_assignment -name VERILOG_FILE rtl/rodimus/jt680x_6802/jt680x_regs.v
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/rodimus/m6800sv/m6800sv_seq_6800.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/rodimus/m6800sv/m6800sv_seq_6801.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/rodimus/m6800sv/m6800sv_mcu.sv

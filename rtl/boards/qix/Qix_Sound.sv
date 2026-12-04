@@ -14,7 +14,7 @@
 //
 //============================================================================
 
-module Qix_Sound #(parameter bit CPU_M6800SV = 1'b1) (
+module Qix_Sound (
     input         clk_20m,
     input         reset,
 
@@ -45,7 +45,7 @@ module Qix_Sound #(parameter bit CPU_M6800SV = 1'b1) (
     output chip_pool_pkg::tms5220rsws_i_t tms_i,
     input  chip_pool_pkg::tms5220rsws_o_t tms_o,
 
-    // MC6802 sound CPU: pool m6800_0 (chips-repo m6800sv, MODEL "MC6802"; CPU_M6800SV = 0: chips-repo jt680x_6802)
+    // MC6802 sound CPU: pool m6800_0 (chips-repo m6800sv, MODEL "MC6802")
     output chip_pool_pkg::m680x_i_t cpu_i,
     input  chip_pool_pkg::m680x_o_t cpu_o
 );
@@ -95,9 +95,9 @@ always @(posedge clk_20m) snd_cen_d <= snd_cen;
 
 // m6800sv (the MC6802 drives its own E from the crystal enables): one strobe per bus cycle = the cen4 enable that ends
 // it (E high, Q low; the CPU samples data there, address / R/W / VMA held for the whole cycle), decodes qualified by
-// VMA (x_cs = an external access: the on-chip RAM answers inside). jt680x shows no bus cycle: every snd_cen, no VMA.
-wire snd_bus = CPU_M6800SV ? (snd_cen & cpu_o.e & ~cpu_o.q) : snd_cen;
-wire snd_vma = CPU_M6800SV ? cpu_o.x_cs : 1'b1;
+// VMA (x_cs = an external access: the on-chip RAM answers inside).
+wire snd_bus = snd_cen & cpu_o.e & ~cpu_o.q;
+wire snd_vma = cpu_o.x_cs;
 
 // ---------------------------------------------------------------------------
 // Address decoder — qualified by VMA from cpu68
@@ -248,31 +248,16 @@ assign snd_irq = sndpia1_irqa | sndpia1_irqb | sndpia2_irqa | sndpia2_irqb;
 // ---------------------------------------------------------------------------
 // Audio ROM — 12KB ($D000-$FFFF): dispatcher ROM block 2 (loaded there from the ROM download).
 // CPU read address: snd_A[13:0] - $1000  ($D000→0 .. $FFFF→$2FFF)
-// m6800sv holds the address for the whole bus cycle, so the block's output is settled by the E fall. jt680x: the read
-// register updates only on a sound-CPU bus cycle (snd_cen_d && rom_cs); rom_hold keeps the last value in between, so
-// rom_dout matches a read-enabled BRAM output register clock for clock.
+// m6800sv holds the address for the whole bus cycle, so the block's output is settled by the E fall.
 // ---------------------------------------------------------------------------
 wire [13:0] rom_cpu_addr = snd_A[13:0] - 14'h1000;  // $D000→0
-reg        rom_rd_d;
-reg  [7:0] rom_hold;
-wire [7:0] rom_dout = CPU_M6800SV ? rom_d : rom_rd_d ? rom_d : rom_hold;
+wire [7:0] rom_dout = rom_d;
 
 assign rom_a = {2'b0, rom_cpu_addr};
-
-always @(posedge clk_20m) begin
-    rom_rd_d <= snd_cen_d && rom_cs;
-    if (rom_rd_d)
-        rom_hold <= rom_d;
-end
 
 // ---------------------------------------------------------------------------
 // CPU data bus read mux — default $FF for unmapped regions (the 6802's on-chip RAM answers inside the CPU)
 // ---------------------------------------------------------------------------
-
-reg [7:0] sndpia1_dout_r;
-always @(posedge clk_20m)
-    if (snd_cen && sndpia1_cs_addr)
-        sndpia1_dout_r <= sndpia1_dout;
 
 assign snd_Din =
     sndpia2_cs_addr ? sndpia2_dout      :

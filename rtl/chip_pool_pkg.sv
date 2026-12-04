@@ -2258,6 +2258,56 @@ typedef struct packed {
     logic [10:0] pix_pen;
 } namco_c123_o_t;
 
+// Namco CUS42 + CUS43 tilemap pair (rtl/rodimus/namco_cus4xtmap, ours; System 86 x 2, Baraduke x 1): two scrolling
+// 64 x 32 maps of 8x8 tiles (512 x 256) in an 8 KB VRAM (layer n at byte n x 0x1000, 2 bytes per tile: code low,
+// attribute = colour, bits 1-0 = code bits 9-8), rendered ahead of the beam. Register bus (write only): cs = write
+// strobe, addr[2] = layer, addr[1:0] = 0 X scroll high (bits 3-1 = the layer's priority, bit 0 = scroll bit 8),
+// 1 X scroll low, 2 Y scroll. sx_n / sx_f / sy_n / sy_f = the map X / Y shown at visible pixel 0 / line 0 before the
+// scroll is added (normal / flipped, layer 0; layer 1 uses X - 2), from the board's tilemap offsets. flip = the
+// game's screen flip, crt_flip = CRT Flip (output mirrored in place, latched at the frame start). xoffs / yoffs = the
+// raster hc / vc of visible pixel (0, 0). VRAM byte port: vram_a, vram_q one clock later. ROM (outside the chip, any
+// latency, answers in request order): rom_req pulse with rom_layer / rom_code (10 bits; the board maps it, PROM banks
+// etc.) / rom_row; hold until rom_gnt; rom_rdy pulses with rom_q = 8 pens (pixel p = bits 3p+2..3p, pixel 0 = left
+// when not flipped; the board decodes its ROM format). Pixel out per layer, two clocks after a visible ce_pix:
+// pixN_v (the line was rendered), pixN_pri, pixN_col, pixN_pen (pen 7 included: transparency / opaque draw = board).
+typedef struct packed {
+    logic        rst;
+    logic        cs;
+    logic  [2:0] addr;
+    logic  [7:0] din;
+    logic        flip;
+    logic        crt_flip;
+    logic  [8:0] sx_n;
+    logic  [8:0] sx_f;
+    logic  [7:0] sy_n;
+    logic  [7:0] sy_f;
+    logic  [8:0] xoffs;
+    logic  [8:0] yoffs;
+    logic  [8:0] hc;
+    logic  [8:0] vc;
+    logic        ce_pix;
+    logic  [7:0] vram_q;
+    logic        rom_gnt;
+    logic        rom_rdy;
+    logic [23:0] rom_q;
+} namco_cus4xtmap_i_t;
+
+typedef struct packed {
+    logic [12:0] vram_a;
+    logic        rom_req;
+    logic        rom_layer;
+    logic  [9:0] rom_code;
+    logic  [2:0] rom_row;
+    logic        pix0_v;
+    logic  [2:0] pix0_pri;
+    logic  [7:0] pix0_col;
+    logic  [2:0] pix0_pen;
+    logic        pix1_v;
+    logic  [2:0] pix1_pri;
+    logic  [7:0] pix1_col;
+    logic  [2:0] pix1_pen;
+} namco_cus4xtmap_o_t;
+
 // Namco System 1 sprite generator (rtl/rodimus/namcos1_sprite, ours; System 1, System 86 and Baraduke boards):
 // 127 sprites of 4 / 8 / 16 / 32 pixels (clipped from 32 x 32 4 bpp elements), flip, shadow sprites, priority
 // against the tile layers, drawn into internal line buffers one line ahead of the beam. rst = synchronous reset.

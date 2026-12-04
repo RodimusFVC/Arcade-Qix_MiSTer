@@ -15,7 +15,7 @@
 //
 //============================================================================
 
-module Qix #(parameter bit CPU_M6800SV = 1'b1) (
+module Qix (
     input         clk_20m,
     input         reset,
 
@@ -429,7 +429,7 @@ assign sound_r = is_slither_top ? sn_mix : dac_audio_r;
 // ---------------------------------------------------------------------------
 // Qix_Sound — audio board
 // ---------------------------------------------------------------------------
-Qix_Sound #(.CPU_M6800SV(CPU_M6800SV)) sound_board (
+Qix_Sound sound_board (
     .clk_20m          (clk_20m),
     .reset            (reset),
 

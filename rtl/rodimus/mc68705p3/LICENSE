@@ -1,20 +1,29 @@
 Copyright (C) 2026 Rodimus
 
-mc68705p3: Motorola MC68705P3 microcontroller core. The source header carries "Copyright (C) 2026 Rodimus" and states
-no upstream.
+mc68705p3: Motorola MC68705P3 / P5 microcontroller in SystemVerilog, own design from the behaviour of the MAME model.
 
-What is known: the Qix vault notes mention a mc68705.vhd that was once uploaded to the Qix core but is no longer on
-disk, so it cannot be compared. MAME src/devices/cpu/m6805/m6805.cpp (Aaron Giles, Vas Crabb, BSD-3-Clause) is a
-candidate upstream only.
+Upstream attribution
+--------------------
+  rtl/mc68705p3.sv (behaviour, cycle counts, timer and interrupt logic), verify/mame/*, verify/m68705_ref.h,
+  verify/gen_ref.py
+    derived from : MAME src/devices/cpu/m6805/m6805.cpp, m6805.h, 6805ops.hxx (Aaron Giles, Vas Crabb),
+                   m6805defs.h (Aaron Giles), m68705.cpp, m68705.h (Vas Crabb);
+                   verify/mame also holds MAME's src/mame/taito/taitosjsec.cpp / .h (Vas Crabb) and
+                   src/emu/diexec.cpp (Aaron Giles), used as reference only
+    authors      : Aaron Giles, Vas Crabb (MAME copyright-holders)
+    license      : BSD-3-Clause
 
-PENDING: confirm lineage. If the SystemVerilog is written from the Motorola MC68705P3 datasheet, the BSD 3-Clause
-License below applies (Rodimus only). If it is a conversion of a VHDL core or derived from MAME, name the author
-and license here; the original license then applies to the derivative.
+  (MAME's file headers name the copyright holders but give no year, so none is stated below.)
+
+  The md5 80eaf616 version of rtl/mc68705p3.sv this replaces stated no upstream; none of its code is kept.
+
+Everything in this chip folder is distributed under the BSD 3-Clause License below.
 
 BSD 3-Clause License
 --------------------
 
 Copyright (c) 2026 Rodimus
+Copyright (c) Aaron Giles, Vas Crabb
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
@@ -36,18 +45,9 @@ IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
 TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
 PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT
 HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
-TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
-LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
-NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
-SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-(Proposed, not final: see PENDING above.)
-
-Attribution / licence notice
-----------------------------
-The attribution and licence terms in this file are our best reading of the upstream sources. Where an upstream gives
-no licence (or its terms are unclear), the code is offered under whatever terms that upstream carries. If anything
-here is wrong, incomplete or not what an author intended, please contact the maintainer (open an issue on this
-repository) and it will be corrected promptly.
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

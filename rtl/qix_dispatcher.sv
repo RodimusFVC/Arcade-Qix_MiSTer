@@ -3,7 +3,7 @@
 //  Copyright (C) 2026 Rodimus
 //============================================================================
 
-module qix_dispatcher #(parameter bit CPU_M6809SV = 1'b1, parameter bit CPU_M6800SV = 1'b1)
+module qix_dispatcher
 (
     input  logic        clk_20m,
     input  logic        reset,
@@ -56,8 +56,8 @@ module qix_dispatcher #(parameter bit CPU_M6809SV = 1'b1, parameter bit CPU_M680
 
 /////////////////////////////  Shared CPU / sound chip pool  /////////////////////////////
 
-//   m6809[0]  data CPU     m6809[1]  video CPU (chips-repo m6809sv, MC6809E; CPU_M6809SV = 0: mc6809is)
-//   m6800_0  sound CPU (chips-repo m6800sv, MC6802; CPU_M6800SV = 0: chips-repo jt680x_6802)
+//   m6809[0]  data CPU     m6809[1]  video CPU (chips-repo m6809sv, MC6809E)
+//   m6800_0  sound CPU (chips-repo m6800sv, MC6802)
 //   pia6821[0] sndPIA0  [1] PIA0  [2] PIA1  [3] PIA2  (data CPU board)   [4] sndPIA1  [5] sndPIA2  (sound board)
 //   mc6845_0  CRTC (video board)   mc68705p3_0  coin / input MCU (data CPU board, MCU games)
 //   sn76489[0..1]  Slither's two PSGs (data CPU board; chips-repo sn76489sv, VARIANT 0 = SN76489)
@@ -87,7 +87,7 @@ crtc6845sv_pool mc6845_0 (.CLOCK(clk_20m), .i(mc6845_0_i), .o(mc6845_0_o));
 chip_pool_pkg::mc68705p3_i_t mc68705p3_0_i;
 chip_pool_pkg::mc68705p3_o_t mc68705p3_0_o;
 
-mc68705p3 mc68705p3_0
+mc68705p3 #(.PB_LATCH_INIT(8'h00)) mc68705p3_0      // port B latch powers up $00: coin lockout / counter (PB6 / PB7) off at power-up (chip README)
 (
     .clk(clk_20m), .ce_4m(mc68705p3_0_i.ce_4m), .reset(mc68705p3_0_i.reset), .irq_n(mc68705p3_0_i.irq_n),
     .pa_in(mc68705p3_0_i.pa_in), .pa_out(mc68705p3_0_o.pa_out), .pa_latch_out(mc68705p3_0_o.pa_latch_out),
@@ -100,29 +100,15 @@ mc68705p3 mc68705p3_0
 genvar gc;
 generate
     for (gc = 0; gc < 2; gc = gc + 1) begin : g_m6809
-        if (CPU_M6809SV) begin : g_sv
-            m6809sv #(.MODEL("MC6809E")) m6809
-            (
-                .clk(clk_20m), .cen4(1'b0), .e_in(m6809_i[gc].e), .q_in(m6809_i[gc].q), .reset_n(m6809_i[gc].reset_n),
-                .halt_n(m6809_i[gc].halt_n), .nmi_n(m6809_i[gc].nmi_n), .firq_n(m6809_i[gc].firq_n),
-                .irq_n(m6809_i[gc].irq_n), .mrdy(1'b1), .dmabreq_n(1'b1), .tsc(1'b0), .d(m6809_i[gc].d),
-                .a(m6809_o[gc].a), .dout(m6809_o[gc].dout), .rw(m6809_o[gc].rw), .ba(m6809_o[gc].ba), .bs(m6809_o[gc].bs),
-                .e(m6809_o[gc].e), .q(m6809_o[gc].q), .lic(m6809_o[gc].lic), .avma(m6809_o[gc].avma),
-                .busy(m6809_o[gc].busy), .drive(m6809_o[gc].drive)
-            );
-        end else begin : g_is
-            logic e_p, q_p;
-            always_ff @(posedge clk_20m) begin e_p <= m6809_i[gc].e; q_p <= m6809_i[gc].q; end
-            mc6809is m6809
-            (
-                .CLK(clk_20m), .fallE_en(e_p & ~m6809_i[gc].e), .fallQ_en(q_p & ~m6809_i[gc].q), .D(m6809_i[gc].d),
-                .DOut(m6809_o[gc].dout), .ADDR(m6809_o[gc].a), .RnW(m6809_o[gc].rw), .BS(m6809_o[gc].bs),
-                .BA(m6809_o[gc].ba), .nIRQ(m6809_i[gc].irq_n), .nFIRQ(m6809_i[gc].firq_n), .nNMI(m6809_i[gc].nmi_n),
-                .AVMA(m6809_o[gc].avma), .BUSY(m6809_o[gc].busy), .LIC(m6809_o[gc].lic), .nHALT(m6809_i[gc].halt_n),
-                .nRESET(m6809_i[gc].reset_n), .nDMABREQ(1'b1), .RegData()
-            );
-            assign m6809_o[gc].e = m6809_i[gc].e;  assign m6809_o[gc].q = m6809_i[gc].q;  assign m6809_o[gc].drive = 1'b1;
-        end
+        m6809sv #(.MODEL("MC6809E")) m6809
+        (
+            .clk(clk_20m), .cen4(1'b0), .e_in(m6809_i[gc].e), .q_in(m6809_i[gc].q), .reset_n(m6809_i[gc].reset_n),
+            .halt_n(m6809_i[gc].halt_n), .nmi_n(m6809_i[gc].nmi_n), .firq_n(m6809_i[gc].firq_n),
+            .irq_n(m6809_i[gc].irq_n), .mrdy(1'b1), .dmabreq_n(1'b1), .tsc(1'b0), .d(m6809_i[gc].d),
+            .a(m6809_o[gc].a), .dout(m6809_o[gc].dout), .rw(m6809_o[gc].rw), .ba(m6809_o[gc].ba), .bs(m6809_o[gc].bs),
+            .e(m6809_o[gc].e), .q(m6809_o[gc].q), .lic(m6809_o[gc].lic), .avma(m6809_o[gc].avma),
+            .busy(m6809_o[gc].busy), .drive(m6809_o[gc].drive)
+        );
     end
 endgenerate
 
@@ -144,53 +130,23 @@ endgenerate
 
 chip_pool_pkg::m680x_i_t m6800_0_i;
 chip_pool_pkg::m680x_o_t m6800_0_o;
-generate
-    if (CPU_M6800SV) begin : g_m6800sv
-        logic [10:0] rom_a11;
-        m6800sv #(.MODEL("MC6802")) m6800
-        (
-            .clk(clk_20m), .cen4(m6800_0_i.cen4), .reset_n(m6800_0_i.reset_n), .halt_n(m6800_0_i.halt_n),
-            .mr(m6800_0_i.mr), .re(m6800_0_i.re), .irq_n(m6800_0_i.irq_n), .nmi_n(m6800_0_i.nmi_n), .d(m6800_0_i.d),
-            .a(m6800_0_o.a), .dout(m6800_0_o.dout), .rw(m6800_0_o.rw), .vma(m6800_0_o.vma), .ba(m6800_0_o.ba),
-            .e(m6800_0_o.e), .q(m6800_0_o.q), .x_cs(m6800_0_o.x_cs), .rom_a(rom_a11), .rom_d(m6800_0_i.rom_d),
-            .p1_in(m6800_0_i.p1_in), .p2_in(m6800_0_i.p2_in[4:0]), .p3_in(m6800_0_i.p3_in), .p4_in(m6800_0_i.p4_in),
-            .is3_n(m6800_0_i.is3_n), .p1_out(m6800_0_o.p1_out), .p1_ddr(m6800_0_o.p1_ddr),
-            .p2_out(m6800_0_o.p2_out[4:0]), .p2_ddr(m6800_0_o.p2_ddr[4:0]), .p3_out(m6800_0_o.p3_out),
-            .p3_ddr(m6800_0_o.p3_ddr), .p4_out(m6800_0_o.p4_out), .p4_ddr(m6800_0_o.p4_ddr), .os3_n(m6800_0_o.os3_n),
-            .mode()
-        );
-        assign m6800_0_o.rom_a = {3'b000, rom_a11};
-        assign m6800_0_o.p2_out[7:5] = 3'b000;  assign m6800_0_o.p2_ddr[7:5] = 3'b000;
-        assign m6800_0_o.p5_out = 8'h00;  assign m6800_0_o.p6_out = 8'h00;  assign m6800_0_o.p7_out = 8'h00;
-        assign m6800_0_o.p5_ddr = 8'h00;  assign m6800_0_o.p6_ddr = 8'h00;  assign m6800_0_o.p7_ddr = 8'h00;
-    end else begin : g_m6800jt
-        // jt680x has no on-chip RAM: the 6802's 128 bytes at $0000-$007F stand in here (read register updated on the
-        // enable after a cycle's cen, written on cen), so the board sees the same bus as with m6800sv
-        logic       wr, cen_d, ram_cs;
-        logic [7:0] ram [0:127];
-        logic [7:0] ram_q;
-        assign ram_cs = (m6800_0_o.a[15:7] == 9'd0);
-        always_ff @(posedge clk_20m) begin
-            cen_d <= m6800_0_i.cen4;
-            if (cen_d && ram_cs) ram_q <= ram[m6800_0_o.a[6:0]];
-            if (m6800_0_i.cen4 && wr && ram_cs) ram[m6800_0_o.a[6:0]] <= m6800_0_o.dout;
-        end
-        jt680x m6800
-        (
-            .rst(~m6800_0_i.reset_n), .clk(clk_20m), .cen(m6800_0_i.cen4), .wr(wr), .addr(m6800_0_o.a),
-            .din(ram_cs ? ram_q : m6800_0_i.d),
-            .dout(m6800_0_o.dout), .ext_halt(1'b0), .ba(), .irq(~m6800_0_i.irq_n), .nmi(~m6800_0_i.nmi_n),
-            .irq_icf(1'b0), .irq_ocf(1'b0), .irq_tof(1'b0), .irq_sci(1'b0), .irq_cmf(1'b0), .irq2(1'b0)
-        );
-        assign m6800_0_o.rw = ~wr;  assign m6800_0_o.vma = 1'b1;  assign m6800_0_o.x_cs = ~ram_cs;  assign m6800_0_o.ba = 1'b0;
-        assign m6800_0_o.e = 1'b0;  assign m6800_0_o.q = 1'b0;  assign m6800_0_o.os3_n = 1'b1;  assign m6800_0_o.rom_a = '0;
-        assign m6800_0_o.p1_out = 8'h00;  assign m6800_0_o.p2_out = 8'h00;  assign m6800_0_o.p3_out = 8'h00;
-        assign m6800_0_o.p4_out = 8'h00;  assign m6800_0_o.p5_out = 8'h00;  assign m6800_0_o.p6_out = 8'h00;
-        assign m6800_0_o.p7_out = 8'h00;  assign m6800_0_o.p1_ddr = 8'h00;  assign m6800_0_o.p2_ddr = 8'h00;
-        assign m6800_0_o.p3_ddr = 8'h00;  assign m6800_0_o.p4_ddr = 8'h00;  assign m6800_0_o.p5_ddr = 8'h00;
-        assign m6800_0_o.p6_ddr = 8'h00;  assign m6800_0_o.p7_ddr = 8'h00;
-    end
-endgenerate
+logic [10:0] m6800_0_rom_a;
+m6800sv #(.MODEL("MC6802")) m6800_0
+(
+    .clk(clk_20m), .cen4(m6800_0_i.cen4), .reset_n(m6800_0_i.reset_n), .halt_n(m6800_0_i.halt_n),
+    .mr(m6800_0_i.mr), .re(m6800_0_i.re), .irq_n(m6800_0_i.irq_n), .nmi_n(m6800_0_i.nmi_n), .d(m6800_0_i.d),
+    .a(m6800_0_o.a), .dout(m6800_0_o.dout), .rw(m6800_0_o.rw), .vma(m6800_0_o.vma), .ba(m6800_0_o.ba),
+    .e(m6800_0_o.e), .q(m6800_0_o.q), .x_cs(m6800_0_o.x_cs), .rom_a(m6800_0_rom_a), .rom_d(m6800_0_i.rom_d),
+    .p1_in(m6800_0_i.p1_in), .p2_in(m6800_0_i.p2_in[4:0]), .p3_in(m6800_0_i.p3_in), .p4_in(m6800_0_i.p4_in),
+    .is3_n(m6800_0_i.is3_n), .p1_out(m6800_0_o.p1_out), .p1_ddr(m6800_0_o.p1_ddr),
+    .p2_out(m6800_0_o.p2_out[4:0]), .p2_ddr(m6800_0_o.p2_ddr[4:0]), .p3_out(m6800_0_o.p3_out),
+    .p3_ddr(m6800_0_o.p3_ddr), .p4_out(m6800_0_o.p4_out), .p4_ddr(m6800_0_o.p4_ddr), .os3_n(m6800_0_o.os3_n),
+    .mode()
+);
+assign m6800_0_o.rom_a = {3'b000, m6800_0_rom_a};
+assign m6800_0_o.p2_out[7:5] = 3'b000;  assign m6800_0_o.p2_ddr[7:5] = 3'b000;
+assign m6800_0_o.p5_out = 8'h00;  assign m6800_0_o.p6_out = 8'h00;  assign m6800_0_o.p7_out = 8'h00;
+assign m6800_0_o.p5_ddr = 8'h00;  assign m6800_0_o.p6_ddr = 8'h00;  assign m6800_0_o.p7_ddr = 8'h00;
 
 genvar si;
 generate
@@ -301,7 +257,7 @@ endgenerate
 
 /////////////////////////////  Boards  /////////////////////////////
 
-Qix #(.CPU_M6800SV(CPU_M6800SV)) qix
+Qix qix
 (
     .clk_20m(clk_20m),
     .reset(reset),
