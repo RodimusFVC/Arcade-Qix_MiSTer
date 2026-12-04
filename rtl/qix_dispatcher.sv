@@ -130,7 +130,7 @@ endgenerate
 
 chip_pool_pkg::m680x_i_t m6800_0_i;
 chip_pool_pkg::m680x_o_t m6800_0_o;
-logic [10:0] m6800_0_rom_a;
+logic [13:0] m6800_0_rom_a;
 m6800sv #(.MODEL("MC6802")) m6800_0
 (
     .clk(clk_20m), .cen4(m6800_0_i.cen4), .reset_n(m6800_0_i.reset_n), .halt_n(m6800_0_i.halt_n),
@@ -143,7 +143,7 @@ m6800sv #(.MODEL("MC6802")) m6800_0
     .p3_ddr(m6800_0_o.p3_ddr), .p4_out(m6800_0_o.p4_out), .p4_ddr(m6800_0_o.p4_ddr), .os3_n(m6800_0_o.os3_n),
     .mode()
 );
-assign m6800_0_o.rom_a = {3'b000, m6800_0_rom_a};
+assign m6800_0_o.rom_a = m6800_0_rom_a;
 assign m6800_0_o.p2_out[7:5] = 3'b000;  assign m6800_0_o.p2_ddr[7:5] = 3'b000;
 assign m6800_0_o.p5_out = 8'h00;  assign m6800_0_o.p6_out = 8'h00;  assign m6800_0_o.p7_out = 8'h00;
 assign m6800_0_o.p5_ddr = 8'h00;  assign m6800_0_o.p6_ddr = 8'h00;  assign m6800_0_o.p7_ddr = 8'h00;

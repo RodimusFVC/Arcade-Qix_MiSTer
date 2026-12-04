@@ -1,15 +1,17 @@
-// m6800sv_core.sv -- m6800sv CPU core: MC6800 (ISA = 6800: MC6800 / 6802 / 6808) and MC6801 (ISA = 6801: 6801 / 6803 /
-// 68701) instruction sets and buses.
+// m6800sv_core.sv -- m6800sv CPU core: MC6800 (ISA = 6800: MC6800 / 6802 / 6808), MC6801 (ISA = 6801: 6801 / 6803 /
+// 68701) and HD6301 (ISA = 6301: HD6301V1 / HD6303R / HD63701V0) instruction sets and buses.
 // Copyright (C) 2026 Rodimus.  Clean-room design from the Motorola MC6800 / MC6802 datasheets, the M6800 Programming
-// Reference Manual and the MC6801 Reference Manual (Claude/m6800sv/docs); bus cycles from the generated step ROMs
-// m6800sv_seq_6800.sv / m6800sv_seq_6801.sv (verify/datasheet/*_cycles.txt).
+// Reference Manual, the MC6801 Reference Manual and the Hitachi HD6301 / HD6303 Series Handbook (Claude/m6800sv/docs); bus
+// cycles from the generated step ROMs m6800sv_seq_6800.sv / _6801.sv / _6301.sv (verify/datasheet/*_cycles.txt).
+// ISA 6301 prefetches (Hitachi Table 3-3-1): a class's steps are the cycles AFTER its op-code fetch; the step that fetches
+// the next op code (din = PF) loads the prefetch register, decoded at the instruction boundary.
 //
 // One clk; cen4 = four enables per E cycle; ph 0..3 counted by the core (ph0 = start of a bus cycle, data sampled
 // on the cen4 that ends ph3 = E fall).  Outputs are registered and change only at the start of a bus cycle.
 // The core knows nothing about on-chip RAM / peripherals: it issues bus cycles, the top decodes them.
 
 module m6800sv_core #(
-    parameter int ISA = 6800                // 6800 | 6801
+    parameter int ISA = 6800                // 6800 | 6801 | 6301
 ) (
     input  logic        clk,
     input  logic        cen4,
@@ -20,6 +22,7 @@ module m6800sv_core #(
     input  logic        nmi_n,
     input  logic        irq2,           // 6801: internal IRQ2 level (timer / SCI flags AND enables); tie 0 on the 6800
     input  logic [15:0] irq2_vec,       // 6801: IRQ2 priority encoder: FFF6 ICF / FFF4 OCF / FFF2 TOF / FFF0 SCI (default)
+    input  logic        addr_err,       // 6301: the current cycle's address is not memory (op-code fetch -> TRAP); tie 0
     input  logic  [7:0] din,
     output logic [15:0] a,
     output logic  [7:0] dout,
@@ -38,7 +41,8 @@ module m6800sv_core #(
     output logic  [7:0] dbg_cc,
     output logic        dbg_ifetch,     // the cycle that just ended was an op code fetch
     output logic        dbg_int,        // pulse: an interrupt entry (IRQ / NMI / WAI exit) starts
-    output logic        dbg_fetchcyc    // the current cycle is an op-code fetch (valid from the cycle start)
+    output logic        dbg_fetchcyc,   // the current cycle is an op-code fetch (valid from the cycle start)
+    output logic        dbg_sleep       // 6301: in sleep (SLP) or the WAI wait
 );
 
     // ------------------------------------------------------------------ step ROM interface
@@ -49,9 +53,15 @@ module m6800sv_core #(
     logic [1:0] s_spop;
     logic       s_rw, s_vma, s_last;
 
-    localparam bit I01 = (ISA == 6801);
+    localparam bit I63 = (ISA == 6301);
+    localparam bit I01 = (ISA == 6801) || I63;     // the 6801 instruction set (D, ABX, MUL ...) and on-chip interrupts
     generate
-        if (I01) begin : g_seq01
+        if (I63) begin : g_seq63
+            m6800sv_seq_6301 u_seq (
+                .cls(cls), .step(step), .asrc(s_asrc), .din(s_din), .wsrc(s_wsrc), .pcop(s_pcop), .spop(s_spop),
+                .act(s_act), .rw(s_rw), .vma(s_vma), .last(s_last)
+            );
+        end else if (I01) begin : g_seq01
             m6800sv_seq_6801 u_seq (
                 .cls(cls), .step(step), .asrc(s_asrc), .din(s_din), .wsrc(s_wsrc), .pcop(s_pcop), .spop(s_spop),
                 .act(s_act), .rw(s_rw), .vma(s_vma), .last(s_last)
@@ -66,38 +76,45 @@ module m6800sv_core #(
 
     // class ids (must match the generated ROMs' class order; 6'd63 = the class does not exist in this ISA)
     localparam logic [5:0] NO = 6'd63;
-    localparam logic [5:0] C_INH2 = I01 ? 6'd27 : 6'd0,  C_INHDES = I01 ? 6'd30 : 6'd1, C_PSH = I01 ? 6'd32 : 6'd2,
-                           C_PUL = I01 ? 6'd35 : 6'd3,   C_TSX = I01 ? 6'd33 : 6'd4,    C_TXS = I01 ? 6'd34 : 6'd5,
-                           C_RTS = I01 ? 6'd38 : 6'd6,   C_WAI = I01 ? 6'd39 : 6'd7,    C_RTI = I01 ? 6'd41 : 6'd8,
-                           C_SWI = I01 ? 6'd42 : 6'd9,   C_IMM8 = I01 ? 6'd0 : 6'd10,  C_IMM16 = I01 ? 6'd1 : 6'd11,
-                           C_DIR8 = I01 ? 6'd3 : 6'd12,  C_DIR16 = I01 ? 6'd5 : 6'd13, C_DIRSTA = I01 ? 6'd4 : 6'd14,
-                           C_DIRST16 = I01 ? 6'd6 : 6'd15, C_EXTST16 = I01 ? 6'd13 : 6'd16,
-                           C_EXTJSR = I01 ? 6'd17 : 6'd17, C_EXTJMP = I01 ? 6'd9 : 6'd18, C_EXT8 = I01 ? 6'd10 : 6'd19,
-                           C_EXT16 = I01 ? 6'd12 : 6'd20, C_EXTSTA = I01 ? 6'd11 : 6'd21,
-                           C_EXTRMW = I01 ? 6'd14 : 6'd22, C_BCC = I01 ? 6'd43 : 6'd23, C_BSR = I01 ? 6'd44 : 6'd24,
-                           C_IDXJMP = I01 ? 6'd18 : 6'd25, C_IDX8 = I01 ? 6'd19 : 6'd26, C_IDX16 = I01 ? 6'd21 : 6'd27,
-                           C_IDXSTA = I01 ? 6'd20 : 6'd28, C_IDXRMW = I01 ? 6'd23 : 6'd29,
-                           C_IDXST16 = I01 ? 6'd22 : 6'd30, C_IDXJSR = I01 ? 6'd26 : 6'd31,
-                           C_IRQ = I01 ? 6'd45 : 6'd32,  C_RST = I01 ? 6'd46 : 6'd33,   C_WAIX = I01 ? 6'd47 : 6'd34,
-                           C_ILL1 = I01 ? NO : 6'd35,    C_ILL2 = I01 ? NO : 6'd36,     C_ILL3 = I01 ? NO : 6'd37,
-                           C_STAIM = I01 ? NO : 6'd38,   C_STSIM = I01 ? NO : 6'd39,    C_JSRDIR = I01 ? NO : 6'd40,
-                           // 6801 only
-                           C_IMMA16 = I01 ? 6'd2 : NO,   C_DIRA16 = I01 ? 6'd7 : NO,    C_DIRJSR = I01 ? 6'd8 : NO,
-                           C_EXTTST = I01 ? 6'd15 : NO,  C_EXTA16 = I01 ? 6'd16 : NO,   C_IDXTST = I01 ? 6'd24 : NO,
-                           C_IDXA16 = I01 ? 6'd25 : NO,  C_ABX = I01 ? 6'd28 : NO,      C_ASLD = I01 ? 6'd29 : NO,
-                           C_INX = I01 ? 6'd31 : NO,     C_PSHX = I01 ? 6'd36 : NO,     C_PULX = I01 ? 6'd37 : NO,
-                           C_MUL = I01 ? 6'd40 : NO;
+    function automatic logic [5:0] cid(input int c63, input int c01, input int c00);
+        cid = I63 ? 6'(c63) : (ISA == 6801) ? 6'(c01) : 6'(c00);
+    endfunction
+    localparam logic [5:0] C_INH2 = cid(27, 27, 0),  C_INHDES = cid(30, 30, 1),  C_PSH = cid(36, 32, 2),
+                           C_PUL = cid(35, 35, 3),   C_TSX = cid(32, 33, 4),     C_TXS = cid(33, 34, 5),
+                           C_RTS = cid(39, 38, 6),   C_WAI = cid(41, 39, 7),     C_RTI = cid(42, 41, 8),
+                           C_SWI = cid(43, 42, 9),   C_IMM8 = cid(0, 0, 10),     C_IMM16 = cid(1, 1, 11),
+                           C_DIR8 = cid(2, 3, 12),   C_DIR16 = cid(4, 5, 13),    C_DIRSTA = cid(3, 4, 14),
+                           C_DIRST16 = cid(5, 6, 15), C_EXTST16 = cid(23, 13, 16),
+                           C_EXTJSR = cid(24, 17, 17), C_EXTJMP = cid(19, 9, 18), C_EXT8 = cid(20, 10, 19),
+                           C_EXT16 = cid(22, 12, 20), C_EXTSTA = cid(21, 11, 21),
+                           C_EXTRMW = cid(25, 14, 22), C_BCC = cid(45, 43, 23), C_BSR = cid(46, 44, 24),
+                           C_IDXJMP = cid(9, 18, 25), C_IDX8 = cid(10, 19, 26), C_IDX16 = cid(12, 21, 27),
+                           C_IDXSTA = cid(11, 20, 28), C_IDXRMW = cid(15, 23, 29),
+                           C_IDXST16 = cid(13, 22, 30), C_IDXJSR = cid(14, 26, 31),
+                           C_IRQ = cid(48, 45, 32),  C_RST = cid(49, 46, 33),    C_WAIX = cid(50, 47, 34),
+                           C_ILL1 = cid(63, 63, 35), C_ILL2 = cid(63, 63, 36),   C_ILL3 = cid(63, 63, 37),
+                           C_STAIM = cid(63, 63, 38), C_STSIM = cid(63, 63, 39), C_JSRDIR = cid(6, 63, 40),
+                           // 6801 / 6301
+                           C_IMMA16 = cid(1, 2, 63), C_DIRA16 = cid(4, 7, 63), C_DIRJSR = cid(6, 8, 63),
+                           C_EXTTST = cid(20, 15, 63), C_EXTA16 = cid(22, 16, 63), C_IDXTST = cid(10, 24, 63),
+                           C_IDXA16 = cid(12, 25, 63), C_ABX = cid(28, 28, 63), C_ASLD = cid(29, 29, 63),
+                           C_INX = cid(31, 31, 63),  C_PSHX = cid(38, 36, 63),   C_PULX = cid(37, 37, 63),
+                           C_MUL = cid(40, 40, 63),
+                           // 6301 only
+                           C_DIRTIM = cid(7, 63, 63), C_DIRAIM = cid(8, 63, 63), C_IDXTIM = cid(16, 63, 63),
+                           C_IDXCLR = cid(17, 63, 63), C_IDXAIM = cid(18, 63, 63), C_EXTCLR = cid(26, 63, 63),
+                           C_DAAX = cid(34, 63, 63), C_SLP = cid(44, 63, 63),   C_UND = cid(47, 63, 63);
 
     // step ROM field codes (gen_steps.py lists)
     localparam logic [3:0] A_PC = 4'd0, A_PCM1 = 4'd1, A_SP = 4'd2, A_X = 4'd3, A_EA = 4'd4, A_EA1 = 4'd5,
                            A_XNC = 4'd6, A_FFFF = 4'd7, A_VEC = 4'd8, A_VEC1 = 4'd9, A_TGT = 4'd10,
-                           A_SUBNC = 4'd11, A_RES = 4'd12;
+                           A_SUBNC = 4'd11, A_RES = 4'd12, A_SP1 = 4'd13;
     localparam logic [3:0] D_NONE = 4'd0, D_OPC = 4'd1, D_EAH = 4'd2, D_EAL = 4'd3, D_OPH = 4'd4, D_OPL = 4'd5,
                            D_OFF = 4'd6, D_PCH = 4'd7, D_PCL = 4'd8, D_CC = 4'd9, D_A = 4'd10, D_B = 4'd11,
-                           D_XH = 4'd12, D_XL = 4'd13;
+                           D_XH = 4'd12, D_XL = 4'd13, D_PF = 4'd14, D_IMM = 4'd15;
     localparam logic [3:0] W_NONE = 4'd0, W_PCL = 4'd1, W_PCH = 4'd2, W_XL = 4'd3, W_XH = 4'd4, W_A = 4'd5,
                            W_B = 4'd6, W_CC = 4'd7, W_ACC = 4'd8, W_RGH = 4'd9, W_RGL = 4'd10, W_RES = 4'd11;
-    localparam logic [2:0] P_KEEP = 3'd0, P_INC = 3'd1, P_LOADEA = 3'd2, P_LOADOP = 3'd3, P_LOADTGT = 3'd4;
+    localparam logic [2:0] P_KEEP = 3'd0, P_INC = 3'd1, P_LOADEA = 3'd2, P_LOADOP = 3'd3, P_LOADTGT = 3'd4, P_DEC = 3'd5;
     localparam logic [1:0] S_KEEP = 2'd0, S_DEC = 2'd1, S_INC = 2'd2;
     localparam logic [3:0] X_NONE = 4'd0, X_EADIR = 4'd1, X_EAIDX = 4'd2, X_EAIDXNC = 4'd3, X_EXEC = 4'd4,
                            X_EXEC16 = 4'd5, X_BRANCH = 4'd6, X_SETI = 4'd7, X_EAIDXD = 4'd9, X_VECSEL = 4'd10;
@@ -108,6 +125,8 @@ module m6800sv_core #(
     logic  [5:0] ccr;                   // H I N Z V C
     logic  [1:0] ph;
     logic        halted, waiting, nmi_q, nmi_pend, rst_seq;
+    logic  [7:0] pf, imm;               // 6301: prefetched op code; AIM / OIM / EIM / TIM immediate byte
+    logic        pf_err, sleeping, trap_pend;
 
     wire [15:0] ea = {eah, eal};
     wire        is_b = ir[7] ? ir[6] : (ir[7:4] == 4'h3) ? ir[0] : ir[4];  // 80-FF: bit 6; PSH / PUL: bit 0; 40 / 50: bit 4
@@ -241,7 +260,73 @@ module m6800sv_core #(
         endcase
         /* verilator lint_on CASEOVERLAP */
     end
-    assign dcls = I01 ? dcls01 : dcls00;
+    // ------------------------------------------------------------------ opcode decode (HD6301, Hitachi op-code map)
+    // nxop = the op code the next instruction runs: the byte arriving now (fetch step) or the prefetch register.
+    logic [7:0] nxop;
+    logic [5:0] dcls63;
+    logic       dtrap;                  // undefined op code (op-code error -> TRAP)
+    always_comb begin
+        dcls63 = C_INH2;
+        dtrap  = 1'b0;
+        /* verilator lint_off CASEOVERLAP */
+        casez (nxop)  // first match wins
+            8'h00, 8'h02, 8'h03, 8'h14, 8'h15, 8'h1C, 8'h1D, 8'h1E, 8'h1F,
+            8'h41, 8'h42, 8'h45, 8'h4B, 8'h4E, 8'h51, 8'h52, 8'h55, 8'h5B, 8'h5E,
+            8'h87, 8'h8F, 8'hC7, 8'hCD, 8'hCF:                               dtrap  = 1'b1;
+            8'h04, 8'h05:                                                    dcls63 = C_ASLD;      // LSRD ASLD
+            8'h08, 8'h09:                                                    dcls63 = C_INX;       // INX DEX
+            8'h12, 8'h13:                                                    dcls63 = C_UND;       // MAME: X += (SP+1)
+            8'h18, 8'h19:                                                    dcls63 = C_DAAX;      // XGDX DAA
+            8'h1A:                                                           dcls63 = C_SLP;
+            8'b0010_????:                                                    dcls63 = C_BCC;
+            8'h30:                                                           dcls63 = C_TSX;
+            8'h31, 8'h34:                                                    dcls63 = C_INHDES;
+            8'h32, 8'h33:                                                    dcls63 = C_PUL;
+            8'h35:                                                           dcls63 = C_TXS;
+            8'h36, 8'h37:                                                    dcls63 = C_PSH;
+            8'h38:                                                           dcls63 = C_PULX;
+            8'h39:                                                           dcls63 = C_RTS;
+            8'h3A:                                                           dcls63 = C_ABX;
+            8'h3B:                                                           dcls63 = C_RTI;
+            8'h3C:                                                           dcls63 = C_PSHX;
+            8'h3D:                                                           dcls63 = C_MUL;
+            8'h3E:                                                           dcls63 = C_WAI;
+            8'h3F:                                                           dcls63 = C_SWI;
+            8'h61, 8'h62, 8'h65:                                             dcls63 = C_IDXAIM;    // AIM OIM EIM ,X
+            8'h6B:                                                           dcls63 = C_IDXTIM;
+            8'h6D:                                                           dcls63 = C_IDX8;      // TST ,X: read only
+            8'h6E:                                                           dcls63 = C_IDXJMP;
+            8'h6F:                                                           dcls63 = C_IDXCLR;
+            8'b0110_????:                                                    dcls63 = C_IDXRMW;
+            8'h71, 8'h72, 8'h75:                                             dcls63 = C_DIRAIM;    // AIM OIM EIM direct
+            8'h7B:                                                           dcls63 = C_DIRTIM;
+            8'h7D:                                                           dcls63 = C_EXT8;      // TST ext: read only
+            8'h7E:                                                           dcls63 = C_EXTJMP;
+            8'h7F:                                                           dcls63 = C_EXTCLR;
+            8'b0111_????:                                                    dcls63 = C_EXTRMW;
+            8'h8D:                                                           dcls63 = C_BSR;
+            8'h9D:                                                           dcls63 = C_DIRJSR;
+            8'hAD:                                                           dcls63 = C_IDXJSR;
+            8'hBD:                                                           dcls63 = C_EXTJSR;
+            8'h83, 8'h8C, 8'hC3, 8'h8E, 8'hCC, 8'hCE:                         dcls63 = C_IMM16;
+            8'h93, 8'h9C, 8'hD3, 8'h9E, 8'hDC, 8'hDE:                         dcls63 = C_DIR16;
+            8'hA3, 8'hAC, 8'hE3, 8'hAE, 8'hEC, 8'hEE:                         dcls63 = C_IDX16;
+            8'hB3, 8'hBC, 8'hF3, 8'hBE, 8'hFC, 8'hFE:                         dcls63 = C_EXT16;
+            8'h9F, 8'hDD, 8'hDF:                                             dcls63 = C_DIRST16;
+            8'hAF, 8'hED, 8'hEF:                                             dcls63 = C_IDXST16;
+            8'hBF, 8'hFD, 8'hFF:                                             dcls63 = C_EXTST16;
+            8'h97, 8'hD7:                                                    dcls63 = C_DIRSTA;
+            8'hA7, 8'hE7:                                                    dcls63 = C_IDXSTA;
+            8'hB7, 8'hF7:                                                    dcls63 = C_EXTSTA;
+            8'b1?00_????: dcls63 = C_IMM8;
+            8'b1?01_????: dcls63 = C_DIR8;
+            8'b1?10_????: dcls63 = C_IDX8;
+            8'b1?11_????: dcls63 = C_EXT8;
+            default:      dcls63 = C_INH2;
+        endcase
+        /* verilator lint_on CASEOVERLAP */
+    end
+    assign dcls = I63 ? dcls63 : I01 ? dcls01 : dcls00;
 
     // ------------------------------------------------------------------ ALU (8-bit, by opcode)
     logic  [7:0] alu_r;
@@ -283,6 +368,10 @@ module m6800sv_core #(
                 4'hC: begin alu_r = src_m + 8'h01; alu_cc[1] = (src_m == 8'h7F); end                     // INC
                 4'hD: begin alu_r = src_m; alu_cc[1] = 1'b0; alu_cc[0] = 1'b0; alu_wr = 1'b0; end         // TST
                 4'hF: begin alu_r = 8'h00; alu_cc[1] = 1'b0; alu_cc[0] = 1'b0; end                       // CLR
+                4'h1: if (I63) begin alu_r = src_m & imm; alu_cc[1] = 1'b0; end else alu_wr = 1'b0;        // AIM
+                4'h2: if (I63) begin alu_r = src_m | imm; alu_cc[1] = 1'b0; end else alu_wr = 1'b0;        // OIM
+                4'h5: if (I63) begin alu_r = src_m ^ imm; alu_cc[1] = 1'b0; end else alu_wr = 1'b0;        // EIM
+                4'hB: begin alu_wr = 1'b0; if (I63) begin alu_r = src_m & imm; alu_cc[1] = 1'b0; end end  // TIM
                 default: alu_wr = 1'b0;
             endcase
             alu_cc[3] = alu_r[7];
@@ -393,6 +482,7 @@ module m6800sv_core #(
             A_TGT:   addr_n = tgt;
             A_SUBNC: addr_n = {opa[15:8], tgt[7:0]};
             A_RES:   addr_n = modsp ? rsp : rx;
+            A_SP1:   addr_n = rsp + 16'd1;
             default: addr_n = 16'hFFFF;
         endcase
         case (s_wsrc)
@@ -423,7 +513,15 @@ module m6800sv_core #(
     // holds the IRQ1 / IRQ2 flip-flops reset.
     logic irq1_s, irq1_ff, irq2_ff;
     wire irq01_req = irq1_ff | ~irq1_s | irq2_ff | irq2;
-    wire irq_take = (I01 ? irq01_req : ~irq_n) & ~ccr[4] & ~i_set_now;
+    // 6301 (Fig. 2-7-1): the request lines are tested at the end of the instruction's last cycle (IRQ1 level, IRQ2 =
+    // flags AND enables); sleep is released by any request before the I-bit gate (Fig. 2-7-2) or NMI
+    wire irq63_req = ~irq_n | irq2;
+    wire nmi_now   = nmi_pend | (nmi_q & ~nmi_n);
+    wire wake63    = nmi_now | irq63_req;
+    wire irq_take = (I63 ? irq63_req : I01 ? irq01_req : ~irq_n) & ~ccr[4] & ~i_set_now;
+    // 6301: the op code the next instruction starts with, and whether its fetch hit a non-memory address
+    assign nxop = (s_din == D_PF) ? din : pf;
+    wire nx_err = (s_din == D_PF) ? addr_err : pf_err;
     wire tst_rmw  = (ir[3:0] == 4'hD) & (cls == C_IDXRMW || cls == C_EXTRMW); // TST ind / ext: no write strobe
 
     always_ff @(posedge clk) begin
@@ -441,6 +539,7 @@ module m6800sv_core #(
             halted <= 1'b0; waiting <= 1'b0; nmi_pend <= 1'b0; nmi_q <= 1'b1;
             irq1_s <= 1'b1; irq1_ff <= 1'b0; irq2_ff <= 1'b0;
             ccr[4] <= 1'b1; vec <= 16'hFFFE;
+            sleeping <= 1'b0; trap_pend <= 1'b0; pf_err <= 1'b0;
         end else if (cyc_end) begin
             // NMI is edge sensitive: latched on the falling edge, sampled once per cycle
             nmi_q <= nmi_n;
@@ -449,7 +548,10 @@ module m6800sv_core #(
             if (ccr[4]) begin irq1_ff <= 1'b0; irq2_ff <= 1'b0; end
             else begin if (!irq1_s) irq1_ff <= 1'b1; if (irq2) irq2_ff <= 1'b1; end
 
-            if (halted || waiting) begin
+            if (sleeping) begin
+                // 6301 SLP: idle cycles until a request (masked or not) arrives; then step 4 (the fetch) runs
+                if (wake63) sleeping <= 1'b0;
+            end else if (halted || waiting) begin
                 // idle cycle; leave on HALT high (at the boundary) / an interrupt (WAI)
                 // HALT released: the interrupt checks of the instruction boundary (datasheet: NMI / IRQ latched while
                 // halted are acted on as soon as the MPU is taken out of the halted mode)
@@ -484,6 +586,8 @@ module m6800sv_core #(
                     D_B:   rb <= din;
                     D_XH:  rx[15:8] <= din;
                     D_XL:  rx[7:0]  <= din;
+                    D_PF:  begin pf <= din; pf_err <= addr_err; end
+                    D_IMM: imm <= din;
                     default: ;
                 endcase
                 case (s_pcop)
@@ -491,6 +595,7 @@ module m6800sv_core #(
                     P_LOADEA:  pc <= (s_din == D_EAL) ? {eah, din} :
                                      (s_act == X_EAIDX) ? rx + {8'h00, off} : ea;
                     P_LOADTGT: if (cls == C_BSR || bcond) pc <= tgt;
+                    P_DEC:     pc <= pc - 16'd1;
                     default: ;
                 endcase
                 case (s_spop)
@@ -505,9 +610,11 @@ module m6800sv_core #(
                     X_EAIDXD:  {eah, eal} <= rx + {8'h00, din};                  // 6801: X + offset, with carry
                     X_VECSEL: begin                                               // 6801 cycle 10 / WAI exit
                         // priority encoder (RM 5.3.1): NMI f/f, IRQ1 f/f, ICF.EICI, OCF.EOCI, TOF.ETOI, else SCI
-                        vec <= (nmi_pend || (nmi_q && !nmi_n)) ? 16'hFFFC :
-                               (irq1_ff || !irq1_s) ? 16'hFFF8 : irq2_vec;
-                        nmi_pend <= 1'b0;
+                        // 6301: TRAP first (Table 2-7-1), IRQ1 = the pin level
+                        vec <= (I63 && trap_pend) ? 16'hFFEE : (nmi_pend || (nmi_q && !nmi_n)) ? 16'hFFFC :
+                               (I63 ? ~irq_n : (irq1_ff || !irq1_s)) ? 16'hFFF8 : irq2_vec;
+                        if (!(I63 && trap_pend)) nmi_pend <= 1'b0;
+                        trap_pend <= 1'b0;
                         ccr[4] <= 1'b1; irq1_ff <= 1'b0; irq2_ff <= 1'b0;
                     end
                     X_BRANCH:  tgt <= pc + 16'd1 + {{8{din[7]}}, din};
@@ -558,7 +665,11 @@ module m6800sv_core #(
                             endcase
                         end else if (cls == C_PUL) begin
                             if (is_b) rb <= opv; else ra <= opv;
-                        end else if (cls == C_INH2 && ir[7:6] == 2'b00) begin
+                        end else if (I63 && cls == C_UND) begin                          // MAME $12 / $13 #unverified
+                            rx <= rx + {8'h00, opv};
+                        end else if (I63 && cls == C_DAAX && ir == 8'h18) begin          // XGDX
+                            {ra, rb} <= rx; rx <= {ra, rb};
+                        end else if ((cls == C_INH2 || (I63 && cls == C_DAAX)) && ir[7:6] == 2'b00) begin
                             case (ir)
                                 8'h06: ccr <= ra[5:0];                                        // TAP
                                 8'h07: ra <= {2'b11, ccr};                                    // TPA
@@ -604,7 +715,23 @@ module m6800sv_core #(
                 end
 
                 // ---- next step / next instruction
-                if (step == 4'd1 && s_din == D_OPC) begin
+                if (I63 && cls == C_SLP && step == 4'd3) begin
+                    step <= 4'd4; sleeping <= ~wake63;                           // sleep between cycles 3 and 4
+                end else if (I63 && s_last) begin
+                    // 6301 instruction boundary: start the prefetched op code, unless TRAP / NMI / IRQ (Table 2-7-1)
+                    step <= 4'd1;
+                    if (cls == C_WAI) begin waiting <= 1'b1; cls <= C_INH2; end
+                    else if (nx_err || dtrap) begin
+                        cls <= C_IRQ; trap_pend <= 1'b1; vec <= 16'hFFEE; dbg_int <= 1'b1;
+                    end else if (nmi_now) begin
+                        cls <= C_IRQ; vec <= 16'hFFFC; dbg_int <= 1'b1;
+                    end else if (irq_take) begin
+                        cls <= C_IRQ; vec <= 16'hFFF8; dbg_int <= 1'b1;
+                    end else begin
+                        cls <= dcls; ir <= nxop; dbg_ifetch <= 1'b1;
+                        if (nxop == 8'h3F) vec <= 16'hFFFA;
+                    end
+                end else if (step == 4'd1 && s_din == D_OPC) begin
                     cls  <= dcls;
                     step <= 4'd2;
                     if (din == 8'h3F) vec <= 16'hFFFA;
@@ -638,8 +765,12 @@ module m6800sv_core #(
         if (!reset_n) begin
             a <= 16'hFFFE; rw <= 1'b1; vma <= 1'b0; ba <= 1'b0; dout <= 8'hFF; dbg_fetchcyc <= 1'b0;
         end else if (pins_due) begin
-            dbg_fetchcyc <= (step == 4'd1) && (cls != C_IRQ) && (cls != C_RST) && (cls != C_WAIX) && !halted && !waiting;
-            if (waiting && I01) begin
+            dbg_fetchcyc <= I63 ? ((s_din == D_PF) && !sleeping && !waiting)
+                                : (step == 4'd1) && (cls != C_IRQ) && (cls != C_RST) && (cls != C_WAIX) && !halted && !waiting;
+            if (I63 && (waiting || sleeping)) begin
+                // 6301 WAI wait / sleep: address FFFF, R/W high (WAI note; Fig. 2-12-1)
+                ba <= 1'b0; a <= 16'hFFFF; rw <= 1'b1; vma <= 1'b1;
+            end else if (waiting && I01) begin
                 // 6801 WAI (RM Figure 5-15): the wait cycles read SP(n-7)
                 ba <= 1'b0; a <= rsp; rw <= 1'b1; vma <= 1'b1;
             end else if (halted || waiting) begin
@@ -657,6 +788,7 @@ module m6800sv_core #(
     assign e = ph[1];
     assign q = ph[0] ^ ph[1];
 
+    assign dbg_sleep = sleeping | waiting;
     assign dbg_pc = pc;  assign dbg_x = rx;  assign dbg_sp = rsp;
     assign dbg_a = ra;   assign dbg_b = rb;  assign dbg_cc = {2'b11, ccr};
 
